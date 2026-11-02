@@ -78,6 +78,51 @@ nc -vz stun.mynt.work 5349
 - `stun.mynt.work:3478` が開いている
 - `stun.mynt.work:5349` が開いている
 
+### 4.1. Nginx / NPM の実行中設定を確認する（最小確認）
+
+`sock.mynt.work` の公開側がどの nginx で動いているかを確認する場合は、次のコマンドを使う。
+
+```bash
+docker ps --format "table {{.Names}}\t{{.Status}}"
+docker exec nginx-proxy-manager nginx -T 2>/dev/null | grep -nE 'sock\.mynt\.work|proxy_pass|Access-Control-Allow|return 204|listen 443|listen 80'
+```
+
+この確認で重要な観点:
+
+- `server_name sock.mynt.work;` が見えるか
+- `proxy_pass http://sock:3001;` になっているか
+- `return 204;` が見えるか
+- `Access-Control-Allow-*` が見えるか
+
+`proxy_pass http://sock.mynt.work:80;` になっていたり、`return 204;` が無ければ、公開側の nginx が正しく設定されていない。
+
+> 重要: 実際にブラウザが使っている設定は、ローカルの nginx/conf ファイルではなく Nginx Proxy Manager の「Proxy Host」設定画面の実行中設定である。ローカルにある config を修正しても、NPM の active config が古いままなら意味がない。`docker exec nginx-proxy-manager nginx -T` で確認できる active config を優先する。
+
+### 4.2. OPTIONS preflight の最小確認
+
+CORS の問題は、`OPTIONS` を `301` で返してしまっていないかで決まる。次のコマンドで最小確認する。
+
+```bash
+curl -sS -D - -o /tmp/opts.out \
+  -X OPTIONS \
+  -H 'Origin: https://yugeta.github.io' \
+  -H 'Access-Control-Request-Method: GET' \
+  -H 'Access-Control-Request-Headers: authorization,content-type' \
+  'https://sock.mynt.work/api/rooms'
+```
+
+期待する状態:
+
+- `HTTP/2 204` または `HTTP/1.1 204 No Content`
+- `Access-Control-Allow-Origin` が付与されている
+- `Location:` が出ない
+
+以下の状態が発生していれば、CORS の preflight が壊れている。
+
+- `HTTP/2 301`
+- `Location: https://sock.mynt.work/api/rooms`
+- `Access-Control-Allow-*` が無い
+
 ### 5. 判断基準
 
 - `webrtc-coturn` が `Up` で `webrtc-sock` が `Restarting` している

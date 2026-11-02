@@ -1,10 +1,31 @@
-version: '3.8'
-
 networks:
   web_network:
     external: true
 
 services:
+  sock:
+    build:
+      context: /share/Web/web_rtc.mynt.work/server
+      dockerfile: Dockerfile
+    container_name: webrtc-sock
+    restart: unless-stopped
+    env_file:
+      - /share/Web/web_rtc.mynt.work/docker/.env
+    environment:
+      PORT: '3001'
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID}
+      JWT_SECRET: ${JWT_SECRET}
+      ADMIN_USER_IDS: ${ADMIN_USER_IDS}
+      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY}
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY}
+      VAPID_SUBJECT: ${VAPID_SUBJECT}
+      TZ: Asia/Tokyo
+    command: sh -c "npm run build && npm run start"
+    depends_on:
+      - coturn
+    networks:
+      - web_network
+
   coturn:
     image: coturn/coturn:latest
     container_name: webrtc-coturn
@@ -29,28 +50,5 @@ services:
       - "--user=${TURN_USERNAME:-mynt}:${TURN_PASSWORD:-myntpass}"
       - "--cert=/etc/coturn/certs/fullchain.pem"
       - "--pkey=/etc/coturn/certs/privkey.pem"
-
-  sock:
-    build:
-      context: /share/Web/web_rtc.mynt.work/server
-      dockerfile: Dockerfile
-    container_name: webrtc-sock
-    restart: unless-stopped
-    ports:
-      - "3001:3001"
-    env_file:
-      - ./.env
-    environment:
-      PORT: "3001"
-      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID}
-      JWT_SECRET: ${JWT_SECRET}
-      ADMIN_USER_IDS: ${ADMIN_USER_IDS}
-      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY}
-      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY}
-      VAPID_SUBJECT: ${VAPID_SUBJECT}
-      TZ: Asia/Tokyo
-    command: sh -c "npm run build && npm run start"
-    depends_on:
-      - coturn
     networks:
       - web_network
