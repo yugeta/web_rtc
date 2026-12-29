@@ -165,11 +165,22 @@ input:focus {
   flex-direction: column;
   flex: 1;
   min-height: 0;
+  overflow: hidden;
+}
+
+.room-main {
+  display: flex;
+  flex-direction: row;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
 }
 
 .video-grid {
   flex: 1;
   min-height: 0;
+  min-width: 0;
   display: grid;
   gap: 16px;
   padding: 16px;
@@ -1055,7 +1066,9 @@ button.icon[data-disabled="true"] {
 }
 
 .chat-panel-close {
-  display: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   background: none;
   border: none;
   color: var(--text-muted);
@@ -1068,12 +1081,6 @@ button.icon[data-disabled="true"] {
 .chat-panel-close:hover {
   color: var(--text-main);
   background: rgba(255, 255, 255, 0.1);
-}
-
-@media (max-width: 480px) {
-  .chat-panel-close {
-    display: block;
-  }
 }
 
 .chat-panel-title {
@@ -1224,11 +1231,16 @@ button.icon[data-disabled="true"] {
 }
 
 @media (max-width: 480px) {
+  .room-main {
+    flex-direction: column;
+  }
+
   .chat-panel {
-    position: fixed;
-    inset: 0;
+    position: relative;
     width: 100%;
-    z-index: 50;
+    height: 45%;
+    border-left: none;
+    border-top: 1px solid var(--border);
   }
 }
 

@@ -1038,6 +1038,7 @@ const Room: React.FC<RoomProps> = ({ roomId, roomName, userName, initialSettings
 
   return (
     <div className="room-container">
+      <div className="room-main">
       <div className={`video-grid ${screenSharingUserId ? 'with-screen-share' : ''}`} data-count={peers.length + 1}>
           {/* 画面共有表示 */}
           {screenSharingUserId && (() => {
@@ -1088,6 +1089,7 @@ const Room: React.FC<RoomProps> = ({ roomId, roomName, userName, initialSettings
         onUnreadCountChange={setUnreadCount}
         onClose={() => setIsChatOpen(false)}
       />
+      </div>
 
       <div className="controls-bar">
         {/* デスクトップ用コントロール（スマホでは非表示） */}
