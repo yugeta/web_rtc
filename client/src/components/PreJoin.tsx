@@ -59,6 +59,7 @@ const PreJoin: React.FC<PreJoinProps> = ({ userName, roomId, roomName, onJoin, o
 
   // Cookieから設定を読み込む
   useEffect(() => {
+    let isCancelled = false;
     const savedAudioEnabled = getCookie('isAudioEnabled');
     const savedVideoEnabled = getCookie('isVideoEnabled');
     const savedSpeakerEnabled = getCookie('isSpeakerEnabled');
@@ -66,8 +67,11 @@ const PreJoin: React.FC<PreJoinProps> = ({ userName, roomId, roomName, onJoin, o
     const savedVideoDevice = getCookie('videoDeviceId');
     const savedOutputDevice = getCookie('outputDeviceId');
     
-    if (savedAudioEnabled !== null) setIsAudioEnabled(savedAudioEnabled === 'true');
-    if (savedVideoEnabled !== null) setIsVideoEnabled(savedVideoEnabled === 'true');
+    const initialAudioEnabled = savedAudioEnabled !== 'false';
+    const initialVideoEnabled = savedVideoEnabled !== 'false';
+    
+    if (savedAudioEnabled !== null) setIsAudioEnabled(initialAudioEnabled);
+    if (savedVideoEnabled !== null) setIsVideoEnabled(initialVideoEnabled);
     if (savedSpeakerEnabled !== null) setIsSpeakerEnabled(savedSpeakerEnabled === 'true');
     
     // デバイスIDは後で検証してから設定
@@ -75,9 +79,18 @@ const PreJoin: React.FC<PreJoinProps> = ({ userName, roomId, roomName, onJoin, o
       savedAudioDevice,
       savedVideoDevice,
       savedOutputDevice,
-      savedAudioEnabled === 'true',
-      savedVideoEnabled === 'true'
+      initialAudioEnabled,
+      initialVideoEnabled,
+      () => isCancelled
     );
+
+    return () => {
+      isCancelled = true;
+      if (localStreamRef.current) {
+        localStreamRef.current.getTracks().forEach(track => track.stop());
+        localStreamRef.current = null;
+      }
+    };
   }, []);
 
   const initializeMedia = async (
@@ -85,7 +98,8 @@ const PreJoin: React.FC<PreJoinProps> = ({ userName, roomId, roomName, onJoin, o
     savedVideoDevice: string | null,
     savedOutputDevice: string | null,
     audioEnabled: boolean,
-    videoEnabled: boolean
+    videoEnabled: boolean,
+    isCancelled: () => boolean
   ) => {
     try {
       // 最初から保存されている好ましいデバイスIDで初期ストリームを要求する。
@@ -103,8 +117,17 @@ const PreJoin: React.FC<PreJoinProps> = ({ userName, roomId, roomName, onJoin, o
         video: initialVideoConstraints
       });
 
+      if (isCancelled()) {
+        tempStream.getTracks().forEach(track => track.stop());
+        return;
+      }
+
       // デバイスリストを取得（権限取得後なのでラベルが取れる）
       const devices = await navigator.mediaDevices.enumerateDevices();
+      if (isCancelled()) {
+        tempStream.getTracks().forEach(track => track.stop());
+        return;
+      }
       const audioInputs = devices.filter(d => d.kind === 'audioinput');
       const videoInputs = devices.filter(d => d.kind === 'videoinput');
       const audioOutputs = devices.filter(d => d.kind === 'audiooutput');
@@ -144,9 +167,17 @@ const PreJoin: React.FC<PreJoinProps> = ({ userName, roomId, roomName, onJoin, o
         ? savedAudioDevice 
         : (defaultAudioDevice?.deviceId || (audioInputs[0]?.deviceId || 'default'));
       
+      const realCamera = videoInputs.find(d =>
+        d.label &&
+        !d.label.toLowerCase().includes('virtual') &&
+        !d.label.toLowerCase().includes('obs') &&
+        d.deviceId !== 'default' &&
+        d.deviceId !== 'communications'
+      );
+
       const videoDeviceId = videoDeviceExists
         ? savedVideoDevice
-        : (videoInputs[0]?.deviceId || 'default');
+        : (realCamera?.deviceId || videoInputs[0]?.deviceId || 'default');
       
       const outputDeviceId = outputDeviceExists
         ? savedOutputDevice
@@ -174,23 +205,53 @@ const PreJoin: React.FC<PreJoinProps> = ({ userName, roomId, roomName, onJoin, o
       if (isAudioMatched && isVideoMatched) {
         console.log('[PreJoin] Initial stream matches target devices perfectly. Reusing it seamlessly.');
       } else {
-        console.log('[PreJoin] Stream mismatch detected. Stopping initial stream and recreating.');
-        // 一時ストリームを停止
-        tempStream.getTracks().forEach(track => track.stop());
-
-        // 選択したデバイスでメディアストリームを再取得
-        const audioConstraints = audioDeviceId && audioDeviceId !== 'default' && audioDeviceId !== 'communications'
-          ? { deviceId: { ideal: audioDeviceId } }
-          : true;
-        
-        const videoConstraints = videoDeviceId && videoDeviceId !== 'default'
-          ? { deviceId: { ideal: videoDeviceId } }
-          : true;
-        
-        stream = await navigator.mediaDevices.getUserMedia({
-          audio: audioConstraints,
-          video: videoConstraints
+        console.log('[PreJoin] Stream mismatch detected. Recreating only mismatched tracks.', {
+          isAudioMatched,
+          isVideoMatched,
+          activeAudioDeviceId,
+          targetAudioDeviceId: audioDeviceId,
+          activeVideoDeviceId,
+          targetVideoDeviceId: videoDeviceId,
         });
+
+        const nextTracks: MediaStreamTrack[] = [];
+
+        if (isAudioMatched && activeAudioTrack) {
+          nextTracks.push(activeAudioTrack);
+        } else {
+          if (activeAudioTrack) activeAudioTrack.stop();
+          const audioConstraints = audioDeviceId && audioDeviceId !== 'default' && audioDeviceId !== 'communications'
+            ? { deviceId: { ideal: audioDeviceId } }
+            : true;
+          const newAudioStream = await navigator.mediaDevices.getUserMedia({ audio: audioConstraints, video: false });
+          if (isCancelled()) {
+            newAudioStream.getTracks().forEach(track => track.stop());
+            tempStream.getTracks().forEach(track => track.stop());
+            return;
+          }
+          const newAudioTrack = newAudioStream.getAudioTracks()[0];
+          if (newAudioTrack) nextTracks.push(newAudioTrack);
+        }
+
+        if (isVideoMatched && activeVideoTrack) {
+          nextTracks.push(activeVideoTrack);
+        } else {
+          if (activeVideoTrack) activeVideoTrack.stop();
+          const videoConstraints = videoDeviceId && videoDeviceId !== 'default'
+            ? { deviceId: { exact: videoDeviceId } }
+            : true;
+          const newVideoStream = await navigator.mediaDevices.getUserMedia({ audio: false, video: videoConstraints });
+          if (isCancelled()) {
+            newVideoStream.getTracks().forEach(track => track.stop());
+            nextTracks.forEach(track => track.stop());
+            tempStream.getTracks().forEach(track => track.stop());
+            return;
+          }
+          const newVideoTrack = newVideoStream.getVideoTracks()[0];
+          if (newVideoTrack) nextTracks.push(newVideoTrack);
+        }
+
+        stream = new MediaStream(nextTracks);
       }
       
       // 初期状態を適用
@@ -199,28 +260,39 @@ const PreJoin: React.FC<PreJoinProps> = ({ userName, roomId, roomName, onJoin, o
       
       if (audioTrack) audioTrack.enabled = audioEnabled;
       if (videoTrack) videoTrack.enabled = videoEnabled;
+
+      // 実際に取得できたデバイスIDでUI選択状態を同期
+      const actualVideoId = videoTrack?.getSettings().deviceId;
+      if (actualVideoId) {
+        setSelectedVideoDeviceId(actualVideoId);
+      }
+
+      console.log('[PreJoin] Final media state:', {
+        videoEnabled,
+        audioEnabled,
+        videoLabel: videoTrack?.label,
+        videoReadyState: videoTrack?.readyState,
+        videoTrackEnabled: videoTrack?.enabled,
+        videoMuted: videoTrack?.muted,
+        videoSettings: videoTrack?.getSettings(),
+      });
       
       setLocalStream(stream);
       localStreamRef.current = stream;
     } catch (err) {
+      if (isCancelled()) return;
       console.error('Failed to get media:', err);
       alert('カメラ、またはマイクへのアクセスが拒否されました。');
     }
   };
 
-  // クリーンアップ
-  useEffect(() => {
-    return () => {
-      if (localStreamRef.current) {
-        localStreamRef.current.getTracks().forEach(track => track.stop());
-      }
-    };
-  }, []);
-
   // localStreamが変わったらvideoRefに反映
   useEffect(() => {
     if (videoRef.current && localStream) {
       videoRef.current.srcObject = localStream;
+      videoRef.current.play().catch((err) => {
+        console.warn('[PreJoin] video.play() failed:', err);
+      });
     }
   }, [localStream]);
 
@@ -295,7 +367,7 @@ const PreJoin: React.FC<PreJoinProps> = ({ userName, roomId, roomName, onJoin, o
     try {
       const constraints = {
         audio: false,
-        video: deviceId === 'default' ? true : { deviceId: deviceId }
+        video: deviceId === 'default' ? true : { deviceId: { exact: deviceId } }
       };
       
       const newStream = await navigator.mediaDevices.getUserMedia(constraints);
@@ -318,15 +390,23 @@ const PreJoin: React.FC<PreJoinProps> = ({ userName, roomId, roomName, onJoin, o
         
         if (videoRef.current) {
           videoRef.current.srcObject = updatedStream;
+          videoRef.current.play().catch(() => {});
         }
+
+        const actualVideoId = newVideoTrack.getSettings().deviceId || deviceId;
+        console.log('[PreJoin] changeVideoDevice result:', {
+          requestedDeviceId: deviceId,
+          actualDeviceId: actualVideoId,
+          actualLabel: newVideoTrack.label,
+        });
         
-        setSelectedVideoDeviceId(deviceId);
-        setCookie('videoDeviceId', deviceId);
+        setSelectedVideoDeviceId(actualVideoId);
+        setCookie('videoDeviceId', actualVideoId);
         setShowVideoMenu(false);
       }
     } catch (err) {
       console.error('Failed to change video device:', err);
-      alert('カメラの切り替えに失敗しました。');
+      alert('カメラの切り替えに失敗しました。他のアプリがカメラを使用していないか確認してください。');
     }
   };
 

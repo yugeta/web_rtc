@@ -31,6 +31,9 @@ function decodeJwtPayload(token: string): AuthUser | null {
     const bytes = Uint8Array.from(binary, c => c.charCodeAt(0));
     const json = new TextDecoder().decode(bytes);
     const payload = JSON.parse(json);
+    if (typeof payload.exp === 'number' && payload.exp * 1000 <= Date.now()) {
+      return null;
+    }
     return {
       sub: payload.sub,
       name: payload.name,
@@ -81,13 +84,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const logout = useCallback(async () => {
-    // Unsubscribe from push notifications before clearing auth state
+    const currentToken = token;
+
+    // Clear local auth state first so logout never hangs or gets blocked
+    localStorage.removeItem(TOKEN_KEY);
+    setToken(null);
+    setUser(null);
+
+    // Best-effort push notification unsubscribe
     try {
       if ('serviceWorker' in navigator && 'PushManager' in window) {
-        const registration = await navigator.serviceWorker.ready;
-        const subscription = await registration.pushManager.getSubscription();
+        const registration = await navigator.serviceWorker.getRegistration();
+        const subscription = await registration?.pushManager.getSubscription();
         if (subscription) {
-          const currentToken = token;
           await fetch(`${SERVER_URL}/api/push/subscribe`, {
             method: 'DELETE',
             headers: {
@@ -101,10 +110,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } catch {
       // Don't block logout if push unsubscribe fails
     }
-
-    localStorage.removeItem(TOKEN_KEY);
-    setToken(null);
-    setUser(null);
   }, [token]);
 
   const isAuthenticated = user !== null && token !== null;

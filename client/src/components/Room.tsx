@@ -259,7 +259,7 @@ const Room: React.FC<RoomProps> = ({ roomId, roomName, userName, initialSettings
         // initialSettings からビデオデバイスIDを取得して制約を設定
         const videoDeviceId = initialSettings?.videoDeviceId || '';
         const videoConstraints = videoDeviceId && videoDeviceId !== 'default'
-          ? { deviceId: { ideal: videoDeviceId } }
+          ? { deviceId: { exact: videoDeviceId } }
           : true;
         
         console.log('[Room] Selected audio device ID:', audioDeviceId || 'Browser default');
@@ -267,10 +267,23 @@ const Room: React.FC<RoomProps> = ({ roomId, roomName, userName, initialSettings
         console.log('[Room] Selected video device ID:', videoDeviceId || 'Browser default');
         console.log('[Room] Using video constraints:', videoConstraints);
         
-        const stream = await navigator.mediaDevices.getUserMedia({ 
-          video: videoConstraints, 
-          audio: audioConstraints
-        });
+        let stream: MediaStream;
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({ 
+            video: videoConstraints, 
+            audio: audioConstraints
+          });
+        } catch (err) {
+          if (videoDeviceId && videoDeviceId !== 'default') {
+            console.warn('[Room] Exact video device failed, retrying with default video constraint:', err);
+            stream = await navigator.mediaDevices.getUserMedia({
+              video: true,
+              audio: audioConstraints
+            });
+          } else {
+            throw err;
+          }
+        }
         
         if (!isMounted) {
           stream.getTracks().forEach(track => track.stop());
@@ -294,7 +307,10 @@ const Room: React.FC<RoomProps> = ({ roomId, roomName, userName, initialSettings
           audioTracks: stream.getAudioTracks().length,
           videoTracks: stream.getVideoTracks().length,
           audioTrack: stream.getAudioTracks()[0]?.label,
-          audioEnabled: stream.getAudioTracks()[0]?.enabled
+          audioEnabled: stream.getAudioTracks()[0]?.enabled,
+          videoTrack: stream.getVideoTracks()[0]?.label,
+          videoEnabled: stream.getVideoTracks()[0]?.enabled,
+          videoReadyState: stream.getVideoTracks()[0]?.readyState,
         });
 
         setLocalStream(stream);
@@ -333,16 +349,15 @@ const Room: React.FC<RoomProps> = ({ roomId, roomName, userName, initialSettings
           setSelectedOutputDeviceId(updatedAudioOutputs[0].deviceId || 'default');
         }
 
-        // デフォルトのビデオデバイスを設定
-        if (initialSettings?.videoDeviceId) {
+        // 実際に取得できたビデオデバイスIDでUI選択状態を同期
+        const actualVideoTrack = stream.getVideoTracks()[0];
+        const actualVideoDeviceId = actualVideoTrack?.getSettings().deviceId;
+        if (actualVideoDeviceId) {
+          setSelectedVideoDeviceId(actualVideoDeviceId);
+        } else if (initialSettings?.videoDeviceId) {
           setSelectedVideoDeviceId(initialSettings.videoDeviceId);
         } else if (updatedVideoInputs.length > 0) {
-          const videoTrack = stream.getVideoTracks()[0];
-          if (videoTrack && videoTrack.getSettings().deviceId) {
-            setSelectedVideoDeviceId(videoTrack.getSettings().deviceId!);
-          } else {
-            setSelectedVideoDeviceId(updatedVideoInputs[0].deviceId);
-          }
+          setSelectedVideoDeviceId(updatedVideoInputs[0].deviceId);
         }
 
         // 2. Socket接続
@@ -909,7 +924,7 @@ const Room: React.FC<RoomProps> = ({ roomId, roomName, userName, initialSettings
     try {
       const constraints = {
         audio: false,
-        video: deviceId === 'default' ? true : { deviceId: deviceId }
+        video: deviceId === 'default' ? true : { deviceId: { exact: deviceId } }
       };
       
       const newStream = await navigator.mediaDevices.getUserMedia(constraints);
@@ -941,7 +956,8 @@ const Room: React.FC<RoomProps> = ({ roomId, roomName, userName, initialSettings
         setLocalStream(updatedStream);
         localStreamRef.current = updatedStream;
         
-        setSelectedVideoDeviceId(deviceId);
+        const actualVideoId = newVideoTrack.getSettings().deviceId || deviceId;
+        setSelectedVideoDeviceId(actualVideoId);
         setShowVideoMenu(false);
       }
     } catch (err) {

@@ -37,15 +37,35 @@ const fmtMB = (bytes: number) => (bytes / 1024 / 1024).toFixed(1);
 const buildHealthErrorMessage = (error: unknown) => {
   const status = error instanceof Error && /HTTP\s+(\d+)/.test(error.message) ? error.message.match(/HTTP\s+(\d+)/)?.[1] : null;
 
-  const detail = status ? `HTTP ${status} で応答が返ってきていません。` : 'サーバー API との接続に失敗しました。';
+  if (status === '401') {
+    return {
+      summary: 'HTTP 401（認証エラー）: ログインセッションが無効または期限切れです。サーバー自体は応答しています。',
+      steps: [
+        '1. 右上のアイコンからログアウトし、再度 Google ログインしてください。',
+        '2. ログアウトしても解消しない場合は、ブラウザの DevTools → Application → Local Storage から auth_token を削除してリロードしてください。',
+        '3. サーバー側の JWT_SECRET を変更した場合は、再ログインすると新しいトークンが発行されます。',
+      ],
+    };
+  }
+
+  if (status === '403') {
+    return {
+      summary: 'HTTP 403（権限エラー）: このアカウントには管理者権限がありません。',
+      steps: [
+        '1. 管理者アカウントの Google User ID がサーバーの ADMIN_USER_IDS に含まれているか確認してください。',
+        '2. 環境変数を更新した場合は、docker compose up -d で webrtc-sock を再起動してください。',
+      ],
+    };
+  }
+
+  const detail = status ? `HTTP ${status} でエラー応答が返っています。` : 'サーバー API との接続に失敗しました。';
 
   return {
     summary: `${detail} 次の順で確認してください。`,
     steps: [
       '1. QNAP の Container Station で docker compose ps を確認し、webrtc-sock が起動しているか確認します。',
       '2. 起動していなければ、docker ディレクトリで docker compose up -d を実行してください。',
-      '3. 管理者アカウントの Google User ID が ADMIN_USER_IDS に含まれているか確認してください。',
-      '4. それでも失敗する場合は、docker logs webrtc-sock を確認してサーバーの起動エラーを確認してください。',
+      '3. それでも失敗する場合は、docker logs webrtc-sock を確認してサーバーの起動エラーを確認してください。',
     ],
   };
 };
