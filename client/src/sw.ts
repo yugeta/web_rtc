@@ -6,6 +6,13 @@ declare const self: ServiceWorkerGlobalScope;
 // Precache manifest injection point for vite-plugin-pwa (injectManifest)
 precacheAndRoute(self.__WB_MANIFEST);
 
+// ReloadPrompt の updateServiceWorker(true) から送られる SKIP_WAITING を受けて即時有効化
+self.addEventListener('message', (event: ExtendableMessageEvent) => {
+  if (event.data && event.data.type === 'SKIP_WAITING') {
+    void self.skipWaiting();
+  }
+});
+
 /**
  * Push notification payload structure
  */
