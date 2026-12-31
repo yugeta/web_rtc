@@ -125,7 +125,11 @@ input:focus {
   align-items: center;
   justify-content: center;
   flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
   padding: 20px;
+  padding-bottom: max(20px, env(safe-area-inset-bottom));
 }
 
 .glass-panel {
@@ -139,6 +143,7 @@ input:focus {
   text-align: center;
   max-width: 400px;
   width: 100%;
+  flex-shrink: 0;
 }
 
 .glass-panel h1 {
@@ -735,12 +740,15 @@ button.icon[data-disabled="true"] {
 }
 
 .prejoin-controls {
-  margin-bottom: 24px;
+  padding: 12px 0;
+  margin-bottom: 16px;
+  background: none;
 }
 
 .prejoin-actions {
   display: flex;
   gap: 12px;
+  flex-shrink: 0;
 }
 
 .prejoin-cancel {
@@ -991,6 +999,37 @@ button.icon[data-disabled="true"] {
   .glass-panel {
     padding: 20px;
     border-radius: 16px;
+  }
+
+  .home-container {
+    justify-content: flex-start;
+    padding: 12px;
+    padding-bottom: max(20px, env(safe-area-inset-bottom));
+  }
+
+  .glass-panel.prejoin-panel {
+    padding: 16px;
+    margin: 0;
+  }
+
+  .prejoin-title {
+    font-size: 1.25rem;
+    margin-bottom: 4px;
+  }
+
+  .prejoin-desc {
+    font-size: 13px;
+    margin-bottom: 12px;
+  }
+
+  .video-preview-container {
+    margin-bottom: 12px;
+  }
+
+  .prejoin-controls {
+    padding: 8px 0;
+    margin-bottom: 12px;
+    gap: 12px;
   }
 
   .glass-panel h1 {
