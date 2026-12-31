@@ -68,10 +68,14 @@ const VideoPlayer = ({
   const videoRef = useRef<HTMLVideoElement>(null);
 
   useEffect(() => {
-    if (videoRef.current && stream) {
-      videoRef.current.srcObject = stream;
+    const videoEl = videoRef.current;
+    if (videoEl && stream) {
+      videoEl.srcObject = stream;
+      videoEl.play().catch((err) => {
+        console.warn('[VideoPlayer] play() failed:', label, err);
+      });
     }
-  }, [stream]);
+  }, [stream, label]);
 
   // 出力デバイスが変更されたときに適用
   useEffect(() => {
@@ -533,18 +537,16 @@ const Room: React.FC<RoomProps> = ({ roomId, roomName, userName, initialSettings
     });
 
     peer.on('stream', userStream => {
+      const videoTrack = userStream.getVideoTracks()[0];
       console.log('[createPeer] Received stream from:', targetUserId, {
+        streamId: userStream.id,
         audioTracks: userStream.getAudioTracks().length,
-        videoTracks: userStream.getVideoTracks().length
+        videoTracks: userStream.getVideoTracks().length,
+        videoLabel: videoTrack?.label,
+        videoReadyState: videoTrack?.readyState,
+        videoMuted: videoTrack?.muted,
       });
-      // 画面共有ストリームの判定: 音声トラックがなく映像トラックのみ
-      if (userStream.getAudioTracks().length === 0 && userStream.getVideoTracks().length > 0) {
-        setPeers(prev => prev.map(p =>
-          p.peerId === targetUserId ? { ...p, screenStream: userStream } : p
-        ));
-      } else {
-        updatePeerStream(targetUserId, userStream);
-      }
+      updatePeerStream(targetUserId, userStream);
     });
 
     // DataChannelでメッセージを受信
@@ -627,18 +629,16 @@ const Room: React.FC<RoomProps> = ({ roomId, roomName, userName, initialSettings
     });
 
     peer.on('stream', userStream => {
+      const videoTrack = userStream.getVideoTracks()[0];
       console.log('[addPeer] Received stream from:', callerId, {
+        streamId: userStream.id,
         audioTracks: userStream.getAudioTracks().length,
-        videoTracks: userStream.getVideoTracks().length
+        videoTracks: userStream.getVideoTracks().length,
+        videoLabel: videoTrack?.label,
+        videoReadyState: videoTrack?.readyState,
+        videoMuted: videoTrack?.muted,
       });
-      // 画面共有ストリームの判定: 音声トラックがなく映像トラックのみ
-      if (userStream.getAudioTracks().length === 0 && userStream.getVideoTracks().length > 0) {
-        setPeers(prev => prev.map(p =>
-          p.peerId === callerId ? { ...p, screenStream: userStream } : p
-        ));
-      } else {
-        updatePeerStream(callerId, userStream);
-      }
+      updatePeerStream(callerId, userStream);
     });
 
     // DataChannelでメッセージを受信
@@ -705,9 +705,19 @@ const Room: React.FC<RoomProps> = ({ roomId, roomName, userName, initialSettings
       console.log('[updatePeerStream] Existing peer:', exists);
       
       if (exists) {
+        const isLikelyScreenShare =
+          Boolean(exists.stream) &&
+          exists.stream?.id !== stream.id &&
+          stream.getAudioTracks().length === 0 &&
+          stream.getVideoTracks().length > 0;
+
         // 既存のPeerの場合、状態は保持してストリームのみ更新
         const updated = prev.map(p => {
           if (p.peerId === peerId) {
+            if (isLikelyScreenShare) {
+              console.log('[updatePeerStream] Treating as screenShare stream for:', peerId);
+              return { ...p, screenStream: stream };
+            }
             console.log('[updatePeerStream] Preserving state:', {
               isAudioEnabled: p.isAudioEnabled,
               isVideoEnabled: p.isVideoEnabled
